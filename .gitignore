@@ -66,3 +66,27 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# Артефакты сборки и кэш CMake/Ninja
+build/
+.cache/
+
+# Управляемые зависимости (восстанавливаются из dependencies.lock)
+managed_components/
+
+# Резервные копии sdkconfig
+sdkconfig.old
+
+# Раскомментируй строку ниже, если хранишь настройки только в sdkconfig.defaults
+# sdkconfig
+
+# Локальные файлы IDE (VS Code, CLion, Eclipse)
+.vscode/
+.idea/
+.settings/
+.project
+.cproject
+
+# Временные файлы ОС
+.DS_Store
+Thumbs.db
