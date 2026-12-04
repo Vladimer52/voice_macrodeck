@@ -19,7 +19,7 @@ permissions:
 jobs:
   code-review:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 4
 
     steps:
       - name: Checkout repository
@@ -34,7 +34,6 @@ jobs:
             --unified=5 \
             -- '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' '*CMakeLists.txt' '*Kconfig*' > pr.diff
 
-          # Ограничиваем размер диффа (~60 KB)
           head -c 60000 pr.diff > pr_trimmed.diff
 
       - name: Run Gemini Code Review
@@ -71,33 +70,14 @@ jobs:
               }
             }' > payload.json
 
-          # Получаем список реально доступных текстовых моделей под текущий API-ключ
-          curl -sS --connect-timeout 10 --max-time 20 \
-            "https://generativelanguage.googleapis.com/v1beta/models?key=${GEMINI_API_KEY}" -o models.json || true
-
-          LIVE_FALLBACKS=$(jq -r '
-            .models[]?
-            | select(.supportedGenerationMethods[]? == "generateContent")
-            | .name
-            | sub("^models/"; "")
-            | select(test("gemini") and (test("embedding|imagen|veo|tts|audio|robotics|computer-use|2\\.5|2\\.0") | not))
-          ' models.json 2>/dev/null | head -n 4 || true)
-
-          MODELS=("gemini-3.8-flash" "gemini-3.8-flash" "gemini-3.8-flash")
-          for m in $LIVE_FALLBACKS; do
-            if [ "$m" != "gemini-3.8-flash" ]; then
-              MODELS+=("$m")
-            fi
-          done
-
-          echo "Candidate models queue: ${MODELS[*]}"
+          MODELS=("gemini-flash-lite-latest" "gemini-3-flash-preview" "gemini-3.8-flash" "gemini-pro-latest")
           REVIEW_TEXT=""
 
           for i in "${!MODELS[@]}"; do
             MODEL="${MODELS[$i]}"
             echo "Attempt $((i+1)) using model: $MODEL"
 
-            HTTP_CODE=$(curl -sS --connect-timeout 15 --max-time 60 -w "%{http_code}" -o response.json -X POST \
+            HTTP_CODE=$(curl -sS --connect-timeout 10 --max-time 25 -w "%{http_code}" -o response.json -X POST \
               "https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${GEMINI_API_KEY}" \
               -H "Content-Type: application/json" \
               -d @payload.json || true)
@@ -110,9 +90,8 @@ jobs:
               break
             fi
 
-            WAIT_SEC=$(( (i+1) * 5 ))
-            echo "HTTP $HTTP_CODE from $MODEL, retrying in ${WAIT_SEC}s..."
-            sleep "$WAIT_SEC"
+            echo "HTTP $HTTP_CODE from $MODEL, switching to next model in 3s..."
+            sleep 3
           done
 
           if [ -z "$REVIEW_TEXT" ]; then
