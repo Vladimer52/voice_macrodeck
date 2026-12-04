@@ -33,6 +33,7 @@ jobs:
             --unified=5 \
             -- '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' '*CMakeLists.txt' '*Kconfig*' > pr.diff
 
+          # Ограничиваем размер диффа (~60 KB)
           head -c 60000 pr.diff > pr_trimmed.diff
 
       - name: Run Gemini Code Review
@@ -69,15 +70,30 @@ jobs:
               }
             }' > payload.json
 
-          curl -sS -X POST \
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${GEMINI_API_KEY}"\
-            -H "Content-Type: application/json" \
-            -d @payload.json > response.json
+          MODELS=("gemini-3.8-flash" "gemini-3.8-flash" "gemini-3.8-flash" "gemini-2.5-flash")
+          REVIEW_TEXT=""
 
-          REVIEW_TEXT=$(jq -r '.candidates[0].content.parts[0].text // empty' response.json)
+          for i in "${!MODELS[@]}"; do
+            MODEL="${MODELS[$i]}"
+            echo "Attempt $((i+1)) using model: $MODEL"
+
+            HTTP_CODE=$(curl -sS -w "%{http_code}" -o response.json -X POST \
+              "https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${GEMINI_API_KEY}" \
+              -H "Content-Type: application/json" \
+              -d @payload.json)
+
+            REVIEW_TEXT=$(jq -r '.candidates[0].content.parts[0].text // empty' response.json)
+
+            if [ "$HTTP_CODE" -eq 200 ] && [ -n "$REVIEW_TEXT" ]; then
+              break
+            fi
+
+            echo "HTTP $HTTP_CODE from $MODEL, retrying in $(( (i+1) * 10 ))s..."
+            sleep $(( (i+1) * 10 ))
+          done
 
           if [ -z "$REVIEW_TEXT" ]; then
-            echo "API Error:"
+            echo "API Error after retries:"
             cat response.json
             exit 1
           fi
@@ -93,6 +109,7 @@ jobs:
           HEADER="### 🤖 Embedded Architecture & Code Review"
           BODY=$(printf "%s\n\n%s" "$HEADER" "$(cat review_comment.md)")
 
+          # Ищем существующий комментарий бота, чтобы обновлять его при новых пушах
           COMMENT_ID=$(gh api "repos/${{ github.repository }}/issues/${PR_NUMBER}/comments" \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("### 🤖 Embedded Architecture & Code Review"))) | .id' | head -n 1)
 
