@@ -51,7 +51,6 @@ namespace macrodeck
         led_strip_rmt_config_t rmt_config = {};
         rmt_config.clk_src = RMT_CLK_SRC_DEFAULT;
         rmt_config.resolution_hz = 10 * 1000 * 1000; // 10MHz
-        ESP_LOGI(kTag, "Initializing LED strip on GPIO %d", pin_);
 
         esp_err_t err = led_strip_new_rmt_device(&strip_config, &rmt_config, &strip_);
         if (err != ESP_OK)
@@ -72,7 +71,6 @@ namespace macrodeck
         }
         led_strip_set_pixel(strip_, 0, r, g, b);
         led_strip_refresh(strip_);
-        ESP_LOGI(kTag, "Set LED color to R:%d G:%d B:%d", r, g, b);
     }
 
 }
