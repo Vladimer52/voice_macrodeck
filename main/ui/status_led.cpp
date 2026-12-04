@@ -72,6 +72,7 @@ namespace macrodeck
         }
         led_strip_set_pixel(strip_, 0, r, g, b);
         led_strip_refresh(strip_);
+        ESP_LOGI(kTag, "Set LED color to R:%d G:%d B:%d", r, g, b);
     }
 
 }
