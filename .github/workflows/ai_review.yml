@@ -71,7 +71,26 @@ jobs:
               }
             }' > payload.json
 
-          MODELS=("gemini-3.8-flash" "gemini-3.8-flash" "gemini-2.5-flash")
+          # Получаем список реально доступных текстовых моделей под текущий API-ключ
+          curl -sS --connect-timeout 10 --max-time 20 \
+            "https://generativelanguage.googleapis.com/v1beta/models?key=${GEMINI_API_KEY}" -o models.json || true
+
+          LIVE_FALLBACKS=$(jq -r '
+            .models[]?
+            | select(.supportedGenerationMethods[]? == "generateContent")
+            | .name
+            | sub("^models/"; "")
+            | select(test("gemini") and (test("embedding|imagen|veo|tts|audio|robotics|computer-use|2\\.5|2\\.0") | not))
+          ' models.json 2>/dev/null | head -n 4 || true)
+
+          MODELS=("gemini-3.8-flash" "gemini-3.8-flash" "gemini-3.8-flash")
+          for m in $LIVE_FALLBACKS; do
+            if [ "$m" != "gemini-3.8-flash" ]; then
+              MODELS+=("$m")
+            fi
+          done
+
+          echo "Candidate models queue: ${MODELS[*]}"
           REVIEW_TEXT=""
 
           for i in "${!MODELS[@]}"; do
@@ -87,15 +106,17 @@ jobs:
             REVIEW_TEXT=$(jq -r '.candidates[0].content.parts[0].text // empty' response.json 2>/dev/null || true)
 
             if [ "$HTTP_CODE" -eq 200 ] && [ -n "$REVIEW_TEXT" ]; then
+              echo "Success with model: $MODEL"
               break
             fi
 
-            echo "HTTP $HTTP_CODE from $MODEL, retrying in $(( (i+1) * 5 ))s..."
-            sleep $(( (i+1) * 5 ))
+            WAIT_SEC=$(( (i+1) * 5 ))
+            echo "HTTP $HTTP_CODE from $MODEL, retrying in ${WAIT_SEC}s..."
+            sleep "$WAIT_SEC"
           done
 
           if [ -z "$REVIEW_TEXT" ]; then
-            echo "API Error after retries:"
+            echo "API Error after all attempts:"
             cat response.json || true
             exit 1
           fi
